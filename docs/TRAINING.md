@@ -59,6 +59,9 @@ it  120   2.0M frames   5500 fps  eps 410  clear 0.12  hq 0.70  p2 kills 3.1 dea
 time). After about an hour the AI drives, shoots and kills. A strong partner needs billions of
 frames: the released model played about 3.3 billion (days on a laptop, or about a night on a
 computer with a good GPU; `--device cuda` or `mps` is picked by itself when it is there).
+Speed options: `--workers` (game processes), `--envs-per-worker` and `--steps` (keep worlds
+per worker x steps near 1024), `--groups` (only useful on some machines; measure first). Details
+in [ml/README.md](../ml/README.md).
 
 **Start from the released model** to save time. Your run then begins with a strong player
 and only learns your changes:
