@@ -95,6 +95,10 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   The partner has no such rule (the AI must learn it): v7 gives the input "a shot now could hit
   the partner" (`shell_danger`), -0.3 for each shell fired on such a path (felt at once, also
   when it misses) and -3 for a freeze (was -2).
+  `shell_danger` runs several times per step, so it is written for speed: the shell moves on
+  one axis, so things outside its strip are dropped once per call (2.6x faster, game step
+  +28 %). If you change it, check the new results against the old function on many random
+  game states (all directions, both players): they must be equal unless you want new rules.
 - **Benchmark** (`benchmark.py MODEL [MODEL ...]`, ~5 min on Linux): 135 fixed games (same seeds
   every time, so models compare fairly): 3 map sets x 3 partners (self, bot, idle) x 5 maps x 3.
   `seen`: stages of the default map pack that training plays; `unseen`: `env.HOLDOUT_STAGES` (5, 12, 19, 26, 33), which

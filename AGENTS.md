@@ -75,6 +75,8 @@ short training (`--hours 0.05 --workers 2`). Headless runs need `SDL_VIDEODRIVER
 - `env.py` (no torch import, so forked workers stay small): `TankEnv` wraps a 2-player `World`;
   1 step = 4 frames, 10 actions. Rewards are the `R_*` constants and are applied in
   `TankEnv.step()`. Hooks on `Bullet`/`Enemy.hit` track who shot the base or an enemy.
+  `shell_danger` (own base / partner in the path of a shell) is a hot spot: keep it fast and
+  compare its results with the old version after a change.
 - `observe()` builds the input: a 39×26×26 grid (17 channels now + 11 moving channels from 2
   and 4 steps ago, `Memory`) and a 186-number vector. **If you change the observation, extend
   `model.upgrade()`** so older checkpoints load (new inputs get zero weights).
