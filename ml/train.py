@@ -79,15 +79,37 @@ class VecEnv:
     def reset(self):
         return tuple(np.concatenate(x) for x in zip(*[_unpack(f) for f in self.first]))
 
+    def groups(self, k=2):
+        """Split the workers into k groups (worker index ranges). While one group plays,
+        the network computes the actions of the other one (see the rollout)."""
+        w = len(self.conns)
+        k = max(1, min(k, w))
+        cuts = [w * i // k for i in range(k + 1)]
+        return [(cuts[i], cuts[i + 1]) for i in range(k)]
+
+    def envs_of(self, group):
+        """The world index range of a group."""
+        per = self.n // len(self.conns)
+        return group[0] * per, group[1] * per
+
     def step(self, actions):
         """actions: int array [n_envs, 2]."""
-        per = len(actions) // len(self.conns)
-        for i, c in enumerate(self.conns):
-            c.send(("step", actions[i * per:(i + 1) * per]))
+        group = (0, len(self.conns))
+        self.send(group, actions)
+        return self.recv(group)
+
+    def send(self, group, actions):
+        """Start one step of the worlds of a group. actions: int array [worlds of the group, 2]."""
+        per = self.n // len(self.conns)
+        for j, i in enumerate(range(*group)):
+            self.conns[i].send(("step", actions[j * per:(j + 1) * per]))
+
+    def recv(self, group):
+        """Wait for the step started by send(group)."""
         res = []
-        for i, c in enumerate(self.conns):
+        for i in range(*group):
             try:
-                res.append(c.recv())
+                res.append(self.conns[i].recv())
             except EOFError:
                 raise RuntimeError("worker %d died (its error is printed above)" % i) from None
         obs = tuple(np.concatenate(x) for x in zip(*[_unpack(r[0]) for r in res]))
@@ -116,6 +138,8 @@ def main():
     ap.add_argument("--envs-per-worker", type=int, default=16, help="worlds per worker (speed test: README)")
     ap.add_argument("--threads", type=int, default=8, help="torch CPU threads")
     ap.add_argument("--steps", type=int, default=64, help="rollout length per update (worlds x steps ~ 1024)")
+    ap.add_argument("--groups", type=int, default=1,
+                    help="worker groups: the network works for one group while the others play (no gain on Apple mps: two small calls cost ~2x one call)")
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--minibatch", type=int, default=2048)
     ap.add_argument("--lr", type=float, default=2.5e-4, help="learning rate at the start")
@@ -229,6 +253,8 @@ def main():
     past_net.eval()
 
     grid, vec, mask, past = venv.reset()
+    groups = venv.groups(a.groups)
+    print("worker groups: %s" % groups, flush=True)
     t_start = time.time()
     it, frames = it0, frames0
     stop = []
@@ -260,25 +286,41 @@ def main():
         # -- rollout
         net.eval()
         past_net.load_state_dict(random.choice(pool))      # one pool model per rollout
-        for t in range(T):
-            g = grid.reshape(S, E.N_CH, E.GRID, E.GRID)
-            v = vec.reshape(S, E.N_VEC)
+
+        def act_and_send(t, group):
+            """Actions of step t for the worlds of a group, then start their step."""
+            e0, e1 = venv.envs_of(group)
+            s0, s1 = 2 * e0, 2 * e1
+            g = grid[e0:e1].reshape(s1 - s0, E.N_CH, E.GRID, E.GRID)
+            v = vec[e0:e1].reshape(s1 - s0, E.N_VEC)
             with torch.no_grad():
                 logits, val = net(torch.from_numpy(g).to(dev), torch.from_numpy(v).to(dev))
                 dist = torch.distributions.Categorical(logits=logits)
                 act = dist.sample()
                 lp = dist.log_prob(act)
                 act, lp, val = act.cpu(), lp.cpu(), val.cpu()
-                if past.any():                  # player 1 of "past" worlds: the frozen model
-                    rows = torch.from_numpy(np.flatnonzero(past) * 2)
+                if past[e0:e1].any():           # player 1 of "past" worlds: the frozen model
+                    rows = torch.from_numpy(np.flatnonzero(past[e0:e1]) * 2)
                     pl_logits, _ = past_net(torch.from_numpy(g)[rows].to(dev), torch.from_numpy(v)[rows].to(dev))
                     act[rows] = torch.distributions.Categorical(logits=pl_logits / 0.5).sample().cpu()
-            G[t], VV[t], M[t] = g, v, mask.reshape(S)
-            ACT[t], LP[t], VAL[t] = act.numpy(), lp.numpy(), val.numpy()
-            (grid, vec, mask, past), rews, dones, infos = venv.step(act.numpy().reshape(nE, 2))
-            R[t] = rews.reshape(S)
-            D[t] = np.repeat(dones, 2).astype(np.float32)
-            recent.extend(infos)
+            G[t, s0:s1], VV[t, s0:s1], M[t, s0:s1] = g, v, mask[e0:e1].reshape(s1 - s0)
+            ACT[t, s0:s1], LP[t, s0:s1], VAL[t, s0:s1] = act.numpy(), lp.numpy(), val.numpy()
+            venv.send(group, act.numpy().reshape(e1 - e0, 2))
+
+        # Worker groups (--groups): while one group plays its step, the network computes the
+        # actions of the next group. Each world still acts on its own newest observation (the
+        # same data as with one group); only the waits overlap.
+        for gr in groups:
+            act_and_send(0, gr)
+        for t in range(T):
+            for gr in groups:
+                e0, e1 = venv.envs_of(gr)
+                (grid[e0:e1], vec[e0:e1], mask[e0:e1], past[e0:e1]), rews, dones, infos = venv.recv(gr)
+                R[t, 2 * e0:2 * e1] = rews.reshape(-1)
+                D[t, 2 * e0:2 * e1] = np.repeat(dones, 2).astype(np.float32)
+                recent.extend(infos)
+                if t + 1 < T:
+                    act_and_send(t + 1, gr)
         with torch.no_grad():
             _, val = net(torch.from_numpy(grid.reshape(S, E.N_CH, E.GRID, E.GRID)).to(dev),
                          torch.from_numpy(vec.reshape(S, E.N_VEC)).to(dev))
