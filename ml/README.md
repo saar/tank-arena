@@ -108,9 +108,18 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
 - **train.py**: up to 10 worker processes x 16 worlds (grids go to the main process packed to
   bits, 6.5x smaller) (fork before torch is imported), PPO with
   GAE. Only steps where the network really drove a live, not frozen tank are used to learn.
+  `--groups N` (default 1) splits the workers into N groups: while one group plays its step,
+  the network computes the actions of the next group. Each world still acts on its newest
+  observation (the same data). On Apple mps it gives no gain (the waits drop from 0.8 to
+  0.13 s per rollout, but two half-size network calls cost about 2x one call); it may help on
+  CUDA with many CPU cores. Measure with a short run before you use it.
 - **agent.py**: `AIPilot` for `main.py`: a new decision every 4 frames, sampled from the policy.
 
 ## Speed (i5-1235U laptop, no GPU)
 
 The game logic alone runs at ~45,000 frames/s with 64 worlds (~750x real time).
 Training is limited by the network update on the CPU: ~5,500 frames/s (~90x real time).
+
+MacBook Air M4 (mps), big network, 8 workers x 16 worlds x 64 steps (32,768 frames per
+iteration, ~4.5 s): network update ~57 %, network actions ~22 %, wait for the workers ~18 %.
+So faster game code helps only a little there; the update is the large part.

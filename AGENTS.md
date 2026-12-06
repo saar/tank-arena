@@ -80,7 +80,8 @@ short training (`--hours 0.05 --workers 2`). Headless runs need `SDL_VIDEODRIVER
   `model.upgrade()`** so older checkpoints load (new inputs get zero weights).
 - `model.py`: `Net` ("small" default, "big" option), `load()` with `weights_only=True`.
 - `train.py`: PPO with worker processes (fork on Linux, spawn on macOS), opponent pool
-  (`<run>/pool/`), checkpoints `ckpt_*.pt` and `latest.pt`.
+  (`<run>/pool/`), checkpoints `ckpt_*.pt` and `latest.pt`. `--groups N` overlaps network work
+  and game steps (default 1; see `ml/README.md`, no gain on Apple mps).
 - `benchmark.py` uses `env.HOLDOUT_STAGES` (5, 12, 19, 26, 33), which training never plays.
 - `agent.py`: `AIPilot` for the game; default model `models/partner.pt`.
 
