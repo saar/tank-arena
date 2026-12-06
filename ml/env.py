@@ -380,10 +380,36 @@ def shell_danger(w, p, d):
             py = round(py / CELL) * CELL
     cx, cy = px + 8, py + 8
     x, y = cx + dx * 6, cy + dy * 6
+    cells = w.cells
     base = set(w.BASE_WALL)
-    tanks = [t for t in w.all_tanks() if t is not p and t.alive]
     steel = PLAYER_POWER[p.power][2]
     mate = next((q for q in w.players if q is not p and q.alive), None)
+    # Speed: the shell moves on one axis, so its 4 px rect stays in one strip. Things outside
+    # the strip can never touch it: drop them once here (same result, far fewer checks).
+    if dx:
+        s0 = int(y) - 2                 # the strip: rows s0 .. s0+3
+
+        def in_strip(q):
+            return q[1] < s0 + 4 and s0 < q[1] + q[3]
+    else:
+        s0 = int(x) - 2
+
+        def in_strip(q):
+            return q[0] < s0 + 4 and s0 < q[0] + q[2]
+    tanks = []                          # (tank, rect, center) of the tanks in the strip
+    for t in w.all_tanks():
+        if t is not p and t.alive:
+            q = t.rect
+            if in_strip(q):
+                tanks.append((t, q, t.center()))
+    hq = (*HQ_POS, 16, 16)
+    hq_near = w.hq_alive and in_strip(hq)
+    q_mate = None
+    if mate is not None:
+        m = PARTNER_MARGIN
+        q = (mate.x - m * (not dx), mate.y - m * (not dy), 16 + 2 * m * (not dx), 16 + 2 * m * (not dy))
+        if in_strip(q):
+            q_mate = q
     wall = False
     found = None                        # "partner" once the path crosses the partner; the base still wins
     for _ in range(FIELD // 2 + 8):      # 2 px steps: the 4 px shell cannot skip an 8 px cell
@@ -391,8 +417,13 @@ def shell_danger(w, p, d):
         r = (int(x) - 2, int(y) - 2, 4, 4)
         if r[0] < 0 or r[1] < 0 or r[0] + 4 > FIELD or r[1] + 4 > FIELD:
             return found
-        hit = [(c, row) for row in range(r[1] // CELL, (r[1] + 3) // CELL + 1)
-               for c in range(r[0] // CELL, (r[0] + 3) // CELL + 1) if w.cells[row][c] in (BRICK, STEEL)]
+        hit = []
+        cols = range(r[0] // CELL, (r[0] + 3) // CELL + 1)
+        for row in range(r[1] // CELL, (r[1] + 3) // CELL + 1):
+            crow = cells[row]
+            for c in cols:
+                if crow[c] == BRICK or crow[c] == STEEL:
+                    hit.append((c, row))
         if hit:
             hx, hy = hit[0]
             if d in ("up", "down"):
@@ -406,19 +437,20 @@ def shell_danger(w, p, d):
             if any(w.cells[row][c] == STEEL for c, row in hit) and not steel:
                 return found                # steel it cannot break: the path ends here
             wall = True
-        if w.hq_alive and rects_overlap(r, (*HQ_POS, 16, 16)):
+        if hq_near and rects_overlap(r, hq):
             return "base"
-        if mate is not None and not wall and not w.link:     # link: shells pass through the partner
-            m = PARTNER_MARGIN
-            q = (mate.x - m * (not dx), mate.y - m * (not dy), 16 + 2 * m * (not dx), 16 + 2 * m * (not dy))
-            if rects_overlap(r, q):
+        if q_mate is not None and not wall and not w.link:   # link: shells pass through the partner
+            if rects_overlap(r, q_mate):
                 found = "partner"           # it may drive away: look further for the base
-        for t in tanks:                 # only a sure hit protects: close, near the tank's middle
-            if rects_overlap(r, t.rect):
-                tx, ty = t.center()
-                if t is not mate and abs(x - cx) + abs(y - cy) <= 24 and abs((ty - y) if dx else (tx - x)) <= 6:
-                    return found
-                tanks = [o for o in tanks if o is not t]     # it may move away: look further
+        if tanks:
+            left = tanks
+            for e in tanks:             # only a sure hit protects: close, near the tank's middle
+                t, q, (tx, ty) = e
+                if rects_overlap(r, q):
+                    if t is not mate and abs(x - cx) + abs(y - cy) <= 24 and abs((ty - y) if dx else (tx - x)) <= 6:
+                        return found
+                    left = [o for o in left if o is not e]   # it may move away: look further
+            tanks = left
     return found
 
 
