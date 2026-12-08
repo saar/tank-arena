@@ -175,6 +175,7 @@ TA_RUNS=/mnt/big/tank-runs ./container.sh train --run ml/runs/long --hours 8
 |---|---|
 | `--no-ai` | No PyTorch and no AI model: a small image, the game only |
 | `--build-arg MODEL_URL=URL` | Put another model file into the image (empty: no model) |
+| `--build-arg WEB_MODEL_URL=URL` | The model of the browser version (empty: the same as `MODEL_URL`) |
 
 ## Ready images and new versions
 
@@ -209,7 +210,10 @@ without a login. After a change of the repository or the workflow, check this on
 package page (your GitHub profile, **Packages**, `tank-arena`): it must show **Public**.
 
 The image contains the AI model of the release in the Dockerfile (`MODEL_URL`). When you
-publish a new model, change `MODEL_URL` too.
+publish a new model, change `MODEL_URL` too. The browser version (in the image and on GitHub
+Pages) uses `WEB_MODEL_URL`: now the small v0.1.0 model, because the browser runs the network
+with numpy in WebAssembly and the big network is much slower there. Measure the browser speed
+before you change it.
 
 Recordings made in the container save the code version (the git commit of the image).
 

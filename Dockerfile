@@ -5,13 +5,18 @@
 # Build options (--build-arg NAME=VALUE):
 #   WITH_AI=1      1: add PyTorch (AI partner, training). 0: game only, much smaller image.
 #   MODEL_URL=...  the AI model put into the image. Empty: no model in the image.
+#   WEB_MODEL_URL=... the AI model of the browser version (smaller and faster in the browser).
+#                  Empty: the same as MODEL_URL. No browser AI when MODEL_URL is empty.
 #   GIT_COMMIT=... the code version, saved in recordings (container.sh and the CI set it).
 
 # Full name (with the registry), so Podman does not ask which registry to use.
 FROM docker.io/library/python:3.12-slim-trixie
 
 ARG WITH_AI=1
-ARG MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.1.0/partner.pt
+ARG MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.3.0/partner.pt
+# The browser runs the network with numpy in WebAssembly: the big v0.3.0 network is ~8x slower
+# there, so the browser keeps the small v0.1.0 model.
+ARG WEB_MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.1.0/partner.pt
 
 # Libraries that SDL (inside pygame-ce) opens at run time: X11 window, sound, gamepads.
 RUN apt-get update \
@@ -40,9 +45,13 @@ RUN mkdir -p /app/models \
 # runtime from the pygbag CDN; the AI partner is in it only when the image has the model.
 ARG PYGBAG_VERSION=0.9.3
 RUN pip install --no-cache-dir pygbag==${PYGBAG_VERSION} \
+ && if [ -n "$MODEL_URL" ] && [ -n "$WEB_MODEL_URL" ]; then \
+      python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/web-partner.pt')" "$WEB_MODEL_URL" \
+   && export WEB_MODEL=/tmp/web-partner.pt ; \
+    fi \
  && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy sh tools/web_build.sh \
  && mv build/web-src/build/web /app/web \
- && rm -rf build /root/.cache \
+ && rm -rf build /root/.cache /tmp/web-partner.pt \
  && pip uninstall -y pygbag
 
 # All data that must stay after the container stops goes to /data (mount a host folder there):
