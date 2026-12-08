@@ -1,7 +1,8 @@
 # Build the browser version (pygbag) and publish it on GitHub Pages:
 # https://<owner>.github.io/tank-arena/
 # Runs for each version tag (v1.2.3) and by hand (Actions tab > Web page > Run workflow).
-# The AI partner is the model in the Dockerfile (MODEL_URL), as numpy weights.
+# The AI partner is the browser model in the Dockerfile (WEB_MODEL_URL, else MODEL_URL), as
+# numpy weights.
 name: Web page
 
 on:
@@ -35,7 +36,8 @@ jobs:
 
       - name: Get the AI model
         run: |
-          url="$(sed -n 's/^ARG MODEL_URL=//p' Dockerfile)"
+          url="$(sed -n 's/^ARG WEB_MODEL_URL=//p' Dockerfile)"
+          [ -n "$url" ] || url="$(sed -n 's/^ARG MODEL_URL=//p' Dockerfile)"
           mkdir -p models
           curl -sfL "$url" -o models/partner.pt
 
