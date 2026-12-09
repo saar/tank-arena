@@ -95,13 +95,15 @@ def summary(rows):
         stuck=100 * sum(ai(s, "stuck") for s in rows) / max(1, sum(ai(s, "alive_steps") for s in rows)),
         wasted=100 * sum(ai(s, "wasted") for s in rows) / shells,
         base=sum(ai(s, "base_cells") for s in rows),
-        own_hq=sum(ai(s, "own_hq") for s in rows))
+        own_hq=sum(ai(s, "own_hq") for s in rows),
+        top=100 * sum(ai(s, "top_steps") for s in rows) / max(1, sum(ai(s, "alive_steps") for s in rows)))
 
 
 COLS = [("clear", "clear %", "%7.0f"), ("hq", "hq %", "%7.0f"), ("kills", "P2 kills", "%8.1f"),
         ("deaths", "P2 deaths", "%9.2f"), ("freezes", "freeze/min", "%10.2f"), ("items", "items/game", "%10.1f"),
         ("steal", "partner's item %", "%16.0f"), ("stuck", "stuck %", "%7.1f"),
-        ("wasted", "wasted shell %", "%14.0f"), ("base", "own base", "%8d"), ("own_hq", "own hq", "%6d")]
+        ("wasted", "wasted shell %", "%14.0f"), ("base", "own base", "%8d"), ("own_hq", "own hq", "%6d"),
+        ("top", "top rows %", "%10.0f")]
 
 
 def table(title, groups):

@@ -119,7 +119,7 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   the model learned the maps by heart. Columns: clear and hq-lost %, P2 kills and deaths per game,
   freezes per minute, items per game, % of power items taken that were the partner's, stuck %,
   wasted shells (steel it cannot break, map edge) %, own base-wall cells broken, games where
-  the AI shot its own hq (only network-driven tanks count). `--spawns random`: random enemy
+  the AI shot its own hq, % of time in the 2 top block rows (spawn camping) (only network-driven tanks count). `--spawns random`: random enemy
   spawn spots (as in training); `--no-base-rule`: the AI may fire at its own base.
 - **model.py**: 2 conv layers + MLP for the numbers, policy head (10) + value head.
 - **train.py**: up to 10 worker processes x 16 worlds (grids go to the main process packed to

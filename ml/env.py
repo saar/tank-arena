@@ -96,6 +96,7 @@ MORE_ITEMS = 0.5                    # part of the episodes with 6 item carriers 
 HQ_C = (HQ_POS[0] + 8, HQ_POS[1] + 8)
 # v10, training only (the game keeps classic spawns and its rule, agent.AIPilot):
 SPAWN_RANDOM = 0.8                  # part of the episodes with random enemy spawn spots (no top-row camping)
+TOP_ROWS = 2 * 16                   # benchmark: a tank above this y (px) is in the top rows (spawn camping)
 BASE_RULE = False                   # apply safe_action in training (v9 and older: True)
 
 
@@ -576,7 +577,7 @@ class TankEnv:
                           freezes=[0, 0], items=[0, 0], power_items=[0, 0], partner_items=[0, 0], stuck=[0, 0],
                           base_cells=[0, 0], shells=[0, 0], wasted=[0, 0], alive_steps=[0, 0],
                           deaths=[0, 0], cleared=0, hq=0, timeout=0, steps=0,
-                          spawns=self.w.spawn_mode, own_hq=[0, 0], risky_base=[0, 0])
+                          spawns=self.w.spawn_mode, own_hq=[0, 0], risky_base=[0, 0], top_steps=[0, 0])
         return self.obs()
 
     def nearest_item(self, p):
@@ -661,6 +662,7 @@ class TankEnv:
                 r[i] += R_STUCK
                 self.stats["stuck"][i] += 1
             self.stats["alive_steps"][i] += p.alive
+            self.stats["top_steps"][i] += p.alive and p.y < TOP_ROWS     # camping at the classic spawns
             self.stats["base_cells"][i] += w.ml_wall_hits.get(i, 0)
             self.stats["shells"][i] += w.ml_fired.get(i, 0)
             if q.frozen > frozen0[1 - i]:
