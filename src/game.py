@@ -1,6 +1,7 @@
 """Core game: terrain, tanks, bullets, items, stage flow."""
 import random
 import pygame
+import config
 from config import *
 import hud
 
@@ -638,15 +639,46 @@ class World:
         if self.reserve > 0 and live < self.max_enemies:
             self.spawn_timer -= 1
             if self.spawn_timer <= 0:
+                spots = [self.random_spawn()] if config.SPAWN_MODE == "random" else []
                 for _ in range(3):
-                    x, y = ENEMY_SPAWNS[self.spawn_point]
-                    self.spawn_point = (self.spawn_point + 1) % 3
-                    if not any(t.alive and rects_overlap((x, y, 16, 16), t.rect) for t in self.all_tanks()):
+                    if spots and spots[0]:
+                        x, y = spots.pop()
+                    else:
+                        x, y = ENEMY_SPAWNS[self.spawn_point]
+                        self.spawn_point = (self.spawn_point + 1) % 3
+                    if not self.spawn_taken(x, y):
                         self.reserve -= 1
                         self.pending_spawns.append([60, x, y])
                         self.effects.append(Effect(self.assets.sparkle, x, y, 4, loops=4))
                         break
                 self.spawn_timer = spawn_delay(self.stage, len(self.players))
+
+    def spawn_taken(self, x, y):
+        r = (x, y, 16, 16)
+        return (any(t.alive and rects_overlap(r, t.rect) for t in self.all_tanks())
+                or any(rects_overlap(r, (s[1], s[2], 16, 16)) for s in self.pending_spawns))
+
+    def random_spawn(self):
+        """A random free 16x16 spot (8 px steps) above the base rows that enemies can reach from the
+        classic spawn points (through bricks: they shoot them), SPAWN_MIN_DIST from live players. None if
+        there is no such spot (then a classic spot is used)."""
+        n = (FIELD - 16) // CELL + 1
+        ok = lambda cx, cy: all(self.cells[cy + j][cx + i] not in (STEEL, WATER) for i in (0, 1) for j in (0, 1))
+        seen = {(x // CELL, y // CELL) for x, y in ENEMY_SPAWNS if ok(x // CELL, y // CELL)}
+        todo = list(seen)
+        while todo:
+            cx, cy = todo.pop()
+            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                if 0 <= nx < n and 0 <= ny < n and (nx, ny) not in seen and ok(nx, ny):
+                    seen.add((nx, ny))
+                    todo.append((nx, ny))
+        free = (EMPTY, FOREST, ICE)
+        near = [(p.x, p.y) for p in self.players if p.alive]
+        far = lambda x, y: all((x - px) ** 2 + (y - py) ** 2 >= SPAWN_MIN_DIST ** 2 for px, py in near)
+        spots = [(cx * CELL, cy * CELL) for cx, cy in seen if cy * CELL <= SPAWN_MAX_Y
+                 and all(self.cells[cy + j][cx + i] in free for i in (0, 1) for j in (0, 1))
+                 and far(cx * CELL, cy * CELL) and not self.spawn_taken(cx * CELL, cy * CELL)]
+        return random.choice(sorted(spots)) if spots else None
 
     # ---- main tick ---------------------------------------------------------
     def update(self, keys):

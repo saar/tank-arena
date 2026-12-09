@@ -45,8 +45,10 @@ def games(per):
 _pilot = _env = None
 
 
-def _init(model):
+def _init(model, spawns="classic"):
     global _pilot, _env
+    import config
+    config.SPAWN_MODE = spawns
     import torch
     torch.set_num_threads(1)
     E.init_pygame()
@@ -115,17 +117,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("models", nargs="+")
     ap.add_argument("--per", type=int, default=3, help="games per map and partner (x 45)")
+    ap.add_argument("--spawns", default="classic", choices=("classic", "random"), help="enemy spawn spots")
     ap.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     a = ap.parse_args()
     gs = games(a.per)
     for model in a.models:
         ctx = mp.get_context("fork" if sys.platform.startswith("linux") else "spawn")
-        with ctx.Pool(a.procs, _init, (model,)) as pool:
+        with ctx.Pool(a.procs, _init, (model, a.spawns)) as pool:
             rows = pool.map(_play, gs, chunksize=1)
         groups = [(s, [r for r in rows if r["set"] == s]) for s in ("seen", "unseen", "random")]
         groups += [("partner " + p, [r for r in rows if r["partner"] == p]) for p in PARTNERS]
         groups.append(("all", rows))
-        table("%s  (%d games, temp 0.5)" % (model, len(rows)), groups)
+        table("%s  (%d games, temp 0.5, %s spawns)" % (model, len(rows), a.spawns), groups)
 
 
 if __name__ == "__main__":
