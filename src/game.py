@@ -478,6 +478,7 @@ class World:
         self.killed = 0
         self.spawn_timer = 30
         self.spawn_point = 0
+        self.spawn_mode = config.SPAWN_MODE     # "classic" or "random" (AI training: ml/env.py sets it per world)
         self.pending_spawns = []          # [(frames_left, x, y)]
         self.enemy_freeze = 0
         self.shovel = 0
@@ -639,7 +640,7 @@ class World:
         if self.reserve > 0 and live < self.max_enemies:
             self.spawn_timer -= 1
             if self.spawn_timer <= 0:
-                spots = [self.random_spawn()] if config.SPAWN_MODE == "random" else []
+                spots = [self.random_spawn()] if self.spawn_mode == "random" else []
                 for _ in range(3):
                     if spots and spots[0]:
                         x, y = spots.pop()

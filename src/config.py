@@ -24,7 +24,7 @@ GAME_TITLE = "TANK ARENA"
 # Spawn points (px, in field)
 ENEMY_SPAWNS = [(96, 0), (192, 0), (0, 0)]
 # "classic" (the game): enemies spawn at ENEMY_SPAWNS in turn. "random" (AI training only): each enemy at a random free spot
-# above the base rows (World.random_spawn). Change it with config.SPAWN_MODE = ... before a World.
+# above the base rows (World.random_spawn). A new World copies it to World.spawn_mode.
 SPAWN_MODE = "classic"
 SPAWN_MAX_Y = FIELD - 3 * 16  # random spots: the tank stays out of the 2 bottom block rows (base)
 SPAWN_MIN_DIST = 4 * 16       # random spots: at least this far (px, center to center) from a live player

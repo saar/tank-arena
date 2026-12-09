@@ -2,7 +2,7 @@
 import torch
 import torch.nn as nn
 
-from env import N_ACTIONS, N_CH, N_ITEMS, N_VEC, V3_ITEM_END, V3_N_VEC, V4_N_VEC, V5_N_VEC, V6_N_VEC, V7_N_VEC, N_BASE_CH
+from env import N_ACTIONS, N_CH, N_ITEMS, N_VEC, V3_ITEM_END, V3_N_VEC, V4_N_VEC, V5_N_VEC, V6_N_VEC, V7_N_VEC, V9_N_VEC, N_BASE_CH
 
 
 ARCHS = ("small", "big")
@@ -46,7 +46,7 @@ class Net(nn.Module):
 
 
 def upgrade(state):
-    """Map an older model to the current inputs: v3 (158 inputs, 8 item types), v4 (167), v5 (172), v6 (175), v7 (176);
+    """Map an older model to the current inputs: v3 (158 inputs, 8 item types), v4 (167), v5 (172), v6 (175), v7 (176), v8/v9 (186);
     v7 and older have 17 grid channels (v8: 39, with the past moments).
     The new inputs get zero weights, so the upgraded model plays exactly as before until it
     learns them."""
@@ -62,14 +62,14 @@ def upgrade(state):
     w = state["vec.0.weight"]
     if w.shape[1] == N_VEC:
         return state
-    assert w.shape[1] in (V3_N_VEC, V4_N_VEC, V5_N_VEC, V6_N_VEC, V7_N_VEC), "unknown model input size %d" % w.shape[1]
+    assert w.shape[1] in (V3_N_VEC, V4_N_VEC, V5_N_VEC, V6_N_VEC, V7_N_VEC, V9_N_VEC), "unknown model input size %d" % w.shape[1]
     new = torch.zeros(w.shape[0], N_VEC, dtype=w.dtype, device=w.device)
     if w.shape[1] == V3_N_VEC:
         rest = V3_N_VEC - V3_ITEM_END
         new[:, :V3_ITEM_END] = w[:, :V3_ITEM_END]
         off = V3_ITEM_END + N_ITEMS - 8             # after the new item types
         new[:, off:off + rest] = w[:, V3_ITEM_END:]     # the new extra inputs at the end stay 0
-    else:                                           # v4-v7: new inputs only at the end
+    else:                                           # v4-v9: new inputs only at the end
         new[:, :w.shape[1]] = w
     state["vec.0.weight"] = new
     return state

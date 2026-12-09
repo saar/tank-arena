@@ -21,7 +21,8 @@ So: **you do not program what the AI does. You set the points, and the AI finds 
 to get them.** If the AI does something you do not like, change the points.
 
 There is only one hard rule in the code: the AI never fires a shell that could hit its own
-base (`safe_action` in `ml/env.py`). Everything else is learned.
+base (`safe_action` in `ml/env.py`). Everything else is learned. From v10 the AI also learns
+this in training (the rule there is off); the game still applies the rule as a safety net.
 
 During training the AI drives player 2. Player 1 is sometimes the AI itself, sometimes an
 older copy of it, a simple bot, a random driver, or a tank that does nothing. So the AI learns
