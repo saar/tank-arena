@@ -57,14 +57,14 @@ R_DEATH = -2.5                      # v4: was -1. Staying alive matters: 2 playe
 R_ITEM = 1.5                        # v4: was 0.5 (the model often let items time out)
 R_ITEM_NEAR = 0.5                   # v4: per FIELD px closer to the nearest item (back = minus: no farming)
 R_COOP_ITEM = 1.0                   # v4: extra for a team item (rescue, link): help the human partner
-R_FREEZE_PARTNER = -3.0             # friendly fire (v4: -2, v7: -3; a frozen partner is out for 3.3 s)
+R_FREEZE_PARTNER = -4.0             # friendly fire (v4: -2, v7: -3, v10b: -4; a frozen partner is out for 3.3 s)
 R_RISKY_SHOT = -0.3                 # v7: firing a shell whose path could hit the partner (felt at once,
                                     # even when it misses: clearer than the freeze alone)
-R_HQ_LOST = -3.0
+R_HQ_LOST = -8.0                    # v10b: was -3 (as little as 3 kills: guarding did not pay)
 R_HQ_OWN_SHOT = -2.0             # extra, if this player shot the hq
 R_OWN_BASE_WALL = -0.1              # per base-wall cell destroyed by this player
 R_RISKY_BASE_SHOT = -0.3            # v10: firing a shell whose path could hit our own base (felt at once)
-R_CLEAR = 3.0
+R_CLEAR = 6.0                       # v10b: was 3
 # Defence (v2): the v1 model hunted well but let enemies reach the hq.
 BASE_ZONE = 64                      # px from the hq center (4 blocks): "near the base"
 R_KILL_NEAR_BASE = 0.5              # extra for a kill in the base zone

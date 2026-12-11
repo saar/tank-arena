@@ -78,7 +78,7 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   shoot toward the hq.
 - **Rewards** (`R_*` in env.py): kill +1, partner's kill +0.3, useful item +1.5 (team item rescue/link
   +1 more: the AI helps its human partner), +0.5 per field width it drives closer to the
-  nearest item (minus when it drives away), stage clear +3, death -2.5 (v4; was -1: a team of 2 is much stronger), freezing the partner -2, hq lost -3 (and -2 more for the player who shot it),
+  nearest item (minus when it drives away), stage clear +6 (v10b; was +3), death -2.5 (v4; was -1: a team of 2 is much stronger), freezing the partner -4 (v10b), hq lost -8 (v10b; was -3) (and -2 more for the player who shot it),
   own base wall -0.1 per cell, v10: -0.3 per shell fired on a path that could hit our own base
   (`R_RISKY_BASE_SHOT`, felt at once, also when it misses). Defence (v2): +0.5 more for a kill within 64 px of the hq,
   and -0.02 for the team per enemy within 64 px of the hq, per step. Hooks on `Bullet` and
@@ -106,7 +106,7 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   `--no-base-rule` shows ~0 own hq shots.
   The partner has no such rule (the AI must learn it): v7 gives the input "a shot now could hit
   the partner" (`shell_danger`), -0.3 for each shell fired on such a path (felt at once, also
-  when it misses) and -3 for a freeze (was -2).
+  when it misses) and -4 for a freeze (v7: -3, before: -2).
   `shell_danger` runs several times per step, so it is written for speed: the shell moves on
   one axis, so things outside its strip are dropped once per call (2.6x faster, game step
   +28 %). If you change it, check the new results against the old function on many random
