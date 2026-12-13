@@ -21,7 +21,8 @@ So: **you do not program what the AI does. You set the points, and the AI finds 
 to get them.** If the AI does something you do not like, change the points.
 
 There is only one hard rule in the code: the AI never fires a shell that could hit its own
-base (`safe_action` in `ml/env.py`). Everything else is learned.
+base (`safe_action` in `ml/env.py`). Everything else is learned. From v10 the AI also learns
+this in training (the rule there is off); the game still applies the rule as a safety net.
 
 During training the AI drives player 2. Player 1 is sometimes the AI itself, sometimes an
 older copy of it, a simple bot, a random driver, or a tank that does nothing. So the AI learns
@@ -57,7 +58,7 @@ it  120   2.0M frames   5500 fps  eps 410  clear 0.12  hq 0.70  p2 kills 3.1 dea
 
 **How long?** On a laptop CPU, training runs at about 5,000 frames per second (90 times real
 time). After about an hour the AI drives, shoots and kills. A strong partner needs billions of
-frames: the released model (v0.3.0, `--arch big`) played about 2.4 billion (days on a laptop,
+frames: the released model (v0.4.0, `--arch big`) played about 4.5 billion (days on a laptop,
 or about a night on a computer with a good GPU; `--device cuda` or `mps` is picked by itself
 when it is there).
 Speed options: `--workers` (game processes), `--envs-per-worker` and `--steps` (keep worlds

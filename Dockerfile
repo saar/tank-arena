@@ -13,8 +13,8 @@
 FROM docker.io/library/python:3.12-slim-trixie
 
 ARG WITH_AI=1
-ARG MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.3.0/partner.pt
-# The browser runs the network with numpy in WebAssembly: the big v0.3.0 network is ~8x slower
+ARG MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.4.0/partner.pt
+# The browser runs the network with numpy in WebAssembly: the big network (v0.3.0 and newer) is ~8x slower
 # there, so the browser keeps the small v0.1.0 model.
 ARG WEB_MODEL_URL=https://github.com/saar/tank-arena/releases/download/v0.1.0/partner.pt
 

@@ -12,8 +12,9 @@ DEFAULT_MODEL = os.path.join(HERE, "..", "models", "partner.pt")   # see README:
 
 
 class AIPilot:
-    def __init__(self, path=DEFAULT_MODEL, greedy=False, temp=1.0):
-        """temp < 1: steadier (picks likely actions more often); greedy: always the best action."""
+    def __init__(self, path=DEFAULT_MODEL, greedy=False, temp=1.0, base_rule=True):
+        """temp < 1: steadier (picks likely actions more often); greedy: always the best action.
+        base_rule: drop shots that could hit our own base (env.safe_action)."""
         try:
             import torch
         except ImportError:                 # browser build or small install: numpy weights (.npz)
@@ -28,6 +29,7 @@ class AIPilot:
             self.net = NpNet(os.path.splitext(path)[0] + ".npz")
             self.rng = np.random.default_rng()
         self.greedy = greedy
+        self.base_rule = base_rule
         self.temp = temp
         self.a, self.sub = 0, 0
         self.mem = {}                   # idx -> (world, Memory): the past moments (v8)
@@ -45,7 +47,7 @@ class AIPilot:
             else:
                 p = np.exp((logits - logits.max()) / self.temp)
                 a = int(self.rng.choice(len(p), p=p / p.sum()))
-            mem.last_action = safe_action(world, idx, a)
+            mem.last_action = self.safe(world, idx, a)
             return a
         t = self.torch
         with t.no_grad():
@@ -54,13 +56,16 @@ class AIPilot:
             a = int(logits.argmax(1))
         else:
             a = int(t.distributions.Categorical(logits=logits / self.temp).sample())
-        mem.last_action = safe_action(world, idx, a)
+        mem.last_action = self.safe(world, idx, a)
         return a
+
+    def safe(self, world, idx, a):
+        return safe_action(world, idx, a) if self.base_rule else a
 
     def keys(self, world, idx):
         """Call once per game frame. A new decision every FRAME_SKIP frames (as in training)."""
         if self.sub == 0:
-            self.a = safe_action(world, idx, self.choose(world, idx))
+            self.a = self.safe(world, idx, self.choose(world, idx))
         k = action_keys(self.a, self.sub)
         self.sub = (self.sub + 1) % FRAME_SKIP
         return k

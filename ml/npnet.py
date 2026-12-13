@@ -37,7 +37,8 @@ class NpNet:
         for i, n in enumerate(self.convs):
             x = _relu(_conv(x, self.p["conv.%d.weight" % n], self.p["conv.%d.bias" % n], self.STRIDES[i], 1))
         h = _relu(self._lin("conv.%d" % self.fc, x.reshape(-1)))
-        v = _relu(self._lin("vec.0", vec.astype(np.float32)))
+        n = self.p["vec.0.weight"].shape[1]     # an older model: the newer inputs are at the end (model.upgrade)
+        v = _relu(self._lin("vec.0", vec[:n].astype(np.float32)))
         t = np.concatenate([h, v])
         for n in self.trunk:
             t = _relu(self._lin("trunk.%d" % n, t))

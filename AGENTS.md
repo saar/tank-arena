@@ -15,7 +15,8 @@ with an AI partner trained by PPO (PyTorch). Original work: all code, art, sound
 - Do not commit model files (`*.pt`), `models/`, `ml/runs/` or `recordings/` (all git-ignored).
   The released model is attached to a GitHub release, not stored in git.
 - The AI partner learns its behavior from rewards. Do not add hard-coded action rules. The
-  only accepted rule is `env.safe_action` (never fire at the own base).
+  only accepted rule is `env.safe_action` (never fire at the own base). From v10 the AI
+  learns it in training (`env.BASE_RULE = False`); the game still applies it (`AIPilot`).
 - Keep all game numbers in `src/config.py`.
 
 ## Environment and commands

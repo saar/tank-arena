@@ -50,8 +50,10 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   4 nearest enemy bullets, link/turret on, my shells cut forest, partner lives; v5: how long I
   am stuck (a direction held with no movement, `Player.stuck`), partner power, gun, ship, shield;
   v6: what the nearest item gives me and the partner, and if it is the partner's item;
-  v7: a shot now, in my facing direction, could hit the partner; v8: my last action).
-  v3 models had 158 numbers (8 item types), v4 167, v5 172, v6 175, v7 176 (now 186).
+  v7: a shot now, in my facing direction, could hit the partner; v8: my last action;
+  v10: a shot now, in my facing direction, could hit our own base).
+  v3 models had 158 numbers (8 item types), v4 167, v5 172, v6 175, v7 176, v8/v9 186 (now 187).
+  `npnet.NpNet` uses only the first inputs an older `.npz` model knows (same as `upgrade()`).
 - **Memory** (v8, `env.Memory`): the grid has 39 channels: the 17 of now, plus the 11 moving
   ones (tanks, shells, items, spawns) from 2 and 4 steps (8 and 16 frames) ago, so the network
   sees where things go (1 step is less than a grid cell). One `Memory` per world and player;
@@ -63,6 +65,10 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   typical mix of terrain, often mirrored; spawns and base kept free, every start can reach the base).
   Each player starts at a random power level (60 % level 0, else 1-3; sometimes gun or ship),
   and half of the episodes have 6 item carriers (not 3), so the model sees more items.
+  v10: 80 % of the episodes (`SPAWN_RANDOM`, `train.py --spawn-random`) use random enemy spawn
+  spots (`World.spawn_mode = "random"`, `World.random_spawn`: a free spot above the base rows that
+  enemies can reach, 64+ px from the players). v9 learned to wait at the 3 fixed top-row spots
+  and shoot each new enemy (no fun to play with). The game always uses the classic spots.
 - **Partners** (chosen per episode, `MODES`): `self` 30 % (the network drives both tanks:
   self-play), `past` 25 % (a frozen older model drives player 1, temperature 0.5: a smart partner
   that does not adapt to the learner), `bot` 15 % (rule bot: shoots enemies in line, else wanders),
@@ -72,8 +78,9 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   shoot toward the hq.
 - **Rewards** (`R_*` in env.py): kill +1, partner's kill +0.3, useful item +1.5 (team item rescue/link
   +1 more: the AI helps its human partner), +0.5 per field width it drives closer to the
-  nearest item (minus when it drives away), stage clear +3, death -2.5 (v4; was -1: a team of 2 is much stronger), freezing the partner -2, hq lost -3 (and -2 more for the player who shot it),
-  own base wall -0.1 per cell. Defence (v2): +0.5 more for a kill within 64 px of the hq,
+  nearest item (minus when it drives away), stage clear +6 (v10b; was +3), death -2.5 (v4; was -1: a team of 2 is much stronger), freezing the partner -4 (v10b), hq lost -8 (v10b; was -3) (and -2 more for the player who shot it),
+  own base wall -0.1 per cell, v10: -0.3 per shell fired on a path that could hit our own base
+  (`R_RISKY_BASE_SHOT`, felt at once, also when it misses). Defence (v2): +0.5 more for a kill within 64 px of the hq,
   and -0.02 for the team per enemy within 64 px of the hq, per step. Hooks on `Bullet` and
   `Enemy.hit` find who shot the hq, the base wall or an enemy near the base.
   Each change of the held direction costs -0.005 (less twitchy play). A shell that ends on
@@ -87,14 +94,19 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   per enemy it destroys (the game gives no kill credit). Stuck for 8+ frames (a direction held,
   no movement; not brick ahead, which it may be shooting) costs -0.02 per step. The game samples the
   policy with temperature 0.5 (`AIPilot(temp=0.5)`): steadier than 1.0, with the same strength.
-- **Own base: a hard rule** (`safe_action`, in training and in the game): fire is dropped when
+- **Own base: a rule up to v9, learned from v10** (`safe_action`): fire is dropped when
   the shell could hit our own hq or base wall (`shell_hits_base` follows the shell path and
   its 16 px damage band, with the snap of a 90 degree turn; bricks on the way do not protect,
   since an earlier shell may break them; a tank on the way protects only when close and centered).
-  Before: 0.5 base-wall cells per game; after: 0 in 200 games.
+  Before: 0.5 base-wall cells per game; after: 0 in 200 games. But the rule also stops shots
+  at an enemy 2+ blocks away between the AI and the base, often the most dangerous enemy. So v10
+  trains without it (`BASE_RULE = False`; `train.py --base-rule` turns it on) and learns it
+  from the input "a shot could hit our base", -0.3 per such shell, and the hq/base-wall
+  penalties. The game still applies it (`AIPilot(base_rule=True)`) until a benchmark with
+  `--no-base-rule` shows ~0 own hq shots.
   The partner has no such rule (the AI must learn it): v7 gives the input "a shot now could hit
   the partner" (`shell_danger`), -0.3 for each shell fired on such a path (felt at once, also
-  when it misses) and -3 for a freeze (was -2).
+  when it misses) and -4 for a freeze (v7: -3, before: -2).
   `shell_danger` runs several times per step, so it is written for speed: the shell moves on
   one axis, so things outside its strip are dropped once per call (2.6x faster, game step
   +28 %). If you change it, check the new results against the old function on many random
@@ -106,8 +118,9 @@ Runs (checkpoints `latest.pt`, `ckpt_*.pt`, `log.csv`, `train.out`) go to `runs/
   map the AI has never seen is like a future new map: if `unseen`/`random` fall far below `seen`,
   the model learned the maps by heart. Columns: clear and hq-lost %, P2 kills and deaths per game,
   freezes per minute, items per game, % of power items taken that were the partner's, stuck %,
-  wasted shells (steel it cannot break, map edge) %, own base-wall cells broken (only
-  network-driven tanks count).
+  wasted shells (steel it cannot break, map edge) %, own base-wall cells broken, games where
+  the AI shot its own hq, % of time in the 2 top block rows (spawn camping) (only network-driven tanks count). `--spawns random`: random enemy
+  spawn spots (as in training); `--no-base-rule`: the AI may fire at its own base.
 - **model.py**: 2 conv layers + MLP for the numbers, policy head (10) + value head.
 - **train.py**: up to 10 worker processes x 16 worlds (grids go to the main process packed to
   bits, 6.5x smaller) (fork before torch is imported), PPO with

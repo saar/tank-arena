@@ -33,11 +33,12 @@ DYN_CH = slice(6, 17)               # the channels that move: me .. spawns (11)
 MEM_STEPS = (2, 4)                  # v8 memory: the moving channels from 2 and 4 steps (8, 16 frames) ago
 N_CH = N_BASE_CH + 11 * len(MEM_STEPS)  # 39 (v7 and older: 17)
 N_ENEMY, N_BULLET = 6, 4
-N_EXTRA = 23                        # v4: link, turret, my shells cut forest, partner lives
+N_EXTRA = 24                        # v4: link, turret, my shells cut forest, partner lives
                                     # v5: I am stuck, partner power, gun, ship, shield
                                     # v6: nearest item: its gain for me, for the partner, partner's item
                                     # v7: a shot now (facing direction) could hit the partner
                                     # v8: my last action (one-hot, 10)
+                                    # v10: a shot now (facing direction) could hit our own base (at the end)
 N_VEC = 15 + 9 + 5 + 3 + N_ITEMS + N_ENEMY * 15 + N_BULLET * 7 + N_EXTRA
 # v3 layout (158): item one-hot had 8 entries. model.upgrade() maps v3 weights to this layout.
 V3_N_VEC = 158
@@ -46,6 +47,7 @@ V4_N_VEC = 167                      # v4 layout: v5 and v6 only add inputs at th
 V5_N_VEC = 172
 V6_N_VEC = 175
 V7_N_VEC = 176
+V9_N_VEC = 186                      # v8 and v9
 MAX_STEPS = 4000                    # 16000 frames (4.4 min) per episode
 
 # Rewards
@@ -55,13 +57,14 @@ R_DEATH = -2.5                      # v4: was -1. Staying alive matters: 2 playe
 R_ITEM = 1.5                        # v4: was 0.5 (the model often let items time out)
 R_ITEM_NEAR = 0.5                   # v4: per FIELD px closer to the nearest item (back = minus: no farming)
 R_COOP_ITEM = 1.0                   # v4: extra for a team item (rescue, link): help the human partner
-R_FREEZE_PARTNER = -3.0             # friendly fire (v4: -2, v7: -3; a frozen partner is out for 3.3 s)
+R_FREEZE_PARTNER = -4.0             # friendly fire (v4: -2, v7: -3, v10b: -4; a frozen partner is out for 3.3 s)
 R_RISKY_SHOT = -0.3                 # v7: firing a shell whose path could hit the partner (felt at once,
                                     # even when it misses: clearer than the freeze alone)
-R_HQ_LOST = -3.0
+R_HQ_LOST = -8.0                    # v10b: was -3 (as little as 3 kills: guarding did not pay)
 R_HQ_OWN_SHOT = -2.0             # extra, if this player shot the hq
 R_OWN_BASE_WALL = -0.1              # per base-wall cell destroyed by this player
-R_CLEAR = 3.0
+R_RISKY_BASE_SHOT = -0.3            # v10: firing a shell whose path could hit our own base (felt at once)
+R_CLEAR = 6.0                       # v10b: was 3
 # Defence (v2): the v1 model hunted well but let enemies reach the hq.
 BASE_ZONE = 64                      # px from the hq center (4 blocks): "near the base"
 R_KILL_NEAR_BASE = 0.5              # extra for a kill in the base zone
@@ -91,6 +94,10 @@ START_POWER = [0.6, 0.15, 0.12, 0.13]   # start power level 0..3 (each player, p
 START_GUN, START_SHIP = 0.05, 0.08
 MORE_ITEMS = 0.5                    # part of the episodes with 6 item carriers (not 3)
 HQ_C = (HQ_POS[0] + 8, HQ_POS[1] + 8)
+# v10, training only (the game keeps classic spawns and its rule, agent.AIPilot):
+SPAWN_RANDOM = 0.8                  # part of the episodes with random enemy spawn spots (no top-row camping)
+TOP_ROWS = 2 * 16                   # benchmark: a tank above this y (px) is in the top rows (spawn camping)
+BASE_RULE = False                   # apply safe_action in training (v9 and older: True)
 
 
 def item_gain(p, k):
@@ -263,10 +270,10 @@ class Memory:
 def observe(w, idx, mem=None):
     """(grid uint8 [N_CH, 26, 26], vec float32 [N_VEC]) for player idx. mem: its Memory
     (None: no past, as if nothing moved)."""
-    g, v = _observe_now(w, idx)
+    g, v, base = _observe_now(w, idx)
     if mem is None:
         mem = Memory()
-    v = np.concatenate([v, np.asarray(_onehot(N_ACTIONS, mem.last_action), np.float32)])
+    v = np.concatenate([v, np.asarray(_onehot(N_ACTIONS, mem.last_action) + [base], np.float32)])
     return mem.add(g), v
 
 
@@ -303,6 +310,7 @@ def _observe_now(w, idx):
 
     F = float(FIELD)
     mx, my = me.center()
+    danger = shell_danger(w, me, me.d) if me.alive else None
     v = [mx / F, my / F] + _onehot(4, DIRS.index(me.d))
     v += [me.power / 3, me.shield > 0, me.frozen > 0, me.alive, min(me.lives, 5) / 5,
           me.ship, me.gun, idx, len(me.bullets()) / 2]
@@ -345,7 +353,7 @@ def _observe_now(w, idx):
     v += [w.link > 0, w.turret is not None, me.cut_power >= CUT_FOREST_AT,
           min(mate.lives, 5) / 5 if mate is not None else 0.0]
     v += [min(me.stuck, 2 * STUCK_FRAMES) / (2 * STUCK_FRAMES)]
-    v += [me.alive and shell_danger(w, me, me.d) == "partner"]
+    v += [danger == "partner"]
     if w.items and mate is not None:
         k = it[0]
         v += [item_gain(me, k) / 4, item_gain(mate, k) / 4, partners_item(me, mate, k)]
@@ -355,7 +363,7 @@ def _observe_now(w, idx):
         v += [mate.power / 3, mate.gun, mate.ship, mate.shield > 0]
     else:
         v += [0.0] * 4
-    return g, np.asarray(v, np.float32)
+    return g, np.asarray(v, np.float32), float(danger == "base")
 
 
 def shell_hits_base(w, p, d):
@@ -455,9 +463,9 @@ def shell_danger(w, p, d):
 
 
 def safe_action(w, i, a):
-    """The action without fire if the shell could hit our own base (a hard rule: the AI never
-    shoots its own base, in training and in the game). The partner is not protected by a rule:
-    the AI must learn that (input "my shot would hit the partner", R_RISKY_SHOT, R_FREEZE_PARTNER)."""
+    """The action without fire if the shell could hit our own base. v9 and older: a hard rule in
+    training and in the game. v10 learns it (BASE_RULE off in training; input "my shot could hit our
+    base", R_RISKY_BASE_SHOT, R_HQ_OWN_SHOT, R_OWN_BASE_WALL), as for the partner (R_RISKY_SHOT)."""
     d, f = ACTIONS[a]
     p = w.players[i]
     if not f or not p.alive:
@@ -528,10 +536,14 @@ class Bot:
 
 # ---- environment ---------------------------------------------------------------
 class TankEnv:
-    def __init__(self, assets, stages=(1, 35), modes=None):
+    def __init__(self, assets, stages=(1, 35), modes=None, spawn_random=SPAWN_RANDOM, base_rule=BASE_RULE):
+        """spawn_random: part of the episodes with random enemy spawns (0: classic, as the game).
+        base_rule: apply safe_action to all players (as the game does with agent.AIPilot)."""
         self.A = assets
         self.stages = stages
         self.modes = modes or MODES
+        self.spawn_random = spawn_random
+        self.base_rule = base_rule
 
     def reset(self, stage=None, grid=None, mode=None):
         """A new episode. stage/grid/mode: fixed choices (benchmark.py); else random. Training
@@ -547,6 +559,8 @@ class TankEnv:
         if gen and grid is None:
             grid = random_grid()
         self.w = World(self.A, self.stage, num_players=2, grid=grid)
+        p = self.spawn_random                   # 0 and 1 use no random number (fixed benchmark games)
+        self.w.spawn_mode = "random" if p >= 1 or (p > 0 and random.random() < p) else "classic"
         if random.random() < MORE_ITEMS:
             self.w.carriers = tuple(sorted(random.sample(range(1, ENEMIES_PER_STAGE + 1), 6)))
         for p in self.w.players:
@@ -562,7 +576,8 @@ class TankEnv:
         self.stats = dict(stage=self.stage, gen=int(gen), mode=self.mode, ret=[0.0, 0.0], kills=[0, 0],
                           freezes=[0, 0], items=[0, 0], power_items=[0, 0], partner_items=[0, 0], stuck=[0, 0],
                           base_cells=[0, 0], shells=[0, 0], wasted=[0, 0], alive_steps=[0, 0],
-                          deaths=[0, 0], cleared=0, hq=0, timeout=0, steps=0)
+                          deaths=[0, 0], cleared=0, hq=0, timeout=0, steps=0,
+                          spawns=self.w.spawn_mode, own_hq=[0, 0], risky_base=[0, 0], top_steps=[0, 0])
         return self.obs()
 
     def nearest_item(self, p):
@@ -590,13 +605,13 @@ class TankEnv:
         if self.bot:
             acts[0] = self.bot.act(w, 0)
         P = w.players
-        acts = [safe_action(w, i, a) for i, a in enumerate(acts)]
+        if self.base_rule:
+            acts = [safe_action(w, i, a) for i, a in enumerate(acts)]
         for i, a in enumerate(acts):
             self.mem[i].last_action = a
-        risky = [ACTIONS[a][1] and P[i].alive and
-                 shell_danger(w, P[i], P[i].d if (ACTIONS[a][0] is None or P[i].frozen) else ACTIONS[a][0]) == "partner"
-                 for i, a in enumerate(acts)]
-        shots0 = [len(p.bullets()) for p in P]
+        danger = [ACTIONS[a][1] and P[i].alive and
+                  shell_danger(w, P[i], P[i].d if (ACTIONS[a][0] is None or P[i].frozen) else ACTIONS[a][0])
+                  for i, a in enumerate(acts)]
         turned = [False, False]
         for i in (0, 1):
             d = ACTIONS[acts[i]][0]
@@ -647,14 +662,19 @@ class TankEnv:
                 r[i] += R_STUCK
                 self.stats["stuck"][i] += 1
             self.stats["alive_steps"][i] += p.alive
+            self.stats["top_steps"][i] += p.alive and p.y < TOP_ROWS     # camping at the classic spawns
             self.stats["base_cells"][i] += w.ml_wall_hits.get(i, 0)
             self.stats["shells"][i] += w.ml_fired.get(i, 0)
             if q.frozen > frozen0[1 - i]:
                 r[i] += R_FREEZE_PARTNER
                 self.stats["freezes"][i] += 1            # only a partner shell freezes
-            if risky[i] and len(p.bullets()) > shots0[i]:     # the shell really left the gun
-                r[i] += R_RISKY_SHOT
-                self.stats["risky"] = self.stats.get("risky", 0) + 1
+            if danger[i] and w.ml_fired.get(i, 0):     # the shell really left the gun (it may be gone already)
+                if danger[i] == "partner":
+                    r[i] += R_RISKY_SHOT
+                    self.stats["risky"] = self.stats.get("risky", 0) + 1
+                else:
+                    r[i] += R_RISKY_BASE_SHOT
+                    self.stats["risky_base"][i] += 1
             r[i] += R_OWN_BASE_WALL * w.ml_wall_hits.get(i, 0)
             r[i] += R_KILL_NEAR_BASE * w.ml_base_kills.get(i, 0)
             r[i] += R_TURN * turned[i]
@@ -666,6 +686,7 @@ class TankEnv:
             self.stats["wasted"][i] += w.ml_wasted.get(i, 0)
             if w.ml_hq_killer is p:
                 r[i] += R_HQ_OWN_SHOT
+                self.stats["own_hq"][i] = 1
             self.stats["kills"][i] += dk
             self.stats["deaths"][i] += max(0, died)          # an extra life is not a "minus death"
         danger = sum(1 for e in w.enemies if e.alive and near_base(e.x, e.y))

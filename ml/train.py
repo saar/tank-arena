@@ -35,13 +35,13 @@ def _unpack(o):
     return (np.unpackbits(o[0], axis=-1, count=E.GRID),) + tuple(o[1:])
 
 
-def _worker(conn, n, seed, stages, maps=None):
+def _worker(conn, n, seed, stages, maps=None, spawn_random=E.SPAWN_RANDOM, base_rule=E.BASE_RULE):
     signal.signal(signal.SIGINT, signal.SIG_IGN)     # Ctrl-C: the main process stops cleanly
     random.seed(seed)
     np.random.seed(seed)
     E.init_pygame()
     A = E.load_assets(maps)
-    envs = [E.TankEnv(A, stages) for _ in range(n)]
+    envs = [E.TankEnv(A, stages, spawn_random=spawn_random, base_rule=base_rule) for _ in range(n)]
     obs = [e.reset() for e in envs]
     conn.send(_pack(obs))
     while True:
@@ -60,7 +60,7 @@ def _worker(conn, n, seed, stages, maps=None):
 
 
 class VecEnv:
-    def __init__(self, workers, per_worker, seed, stages, start="auto", maps=None):
+    def __init__(self, workers, per_worker, seed, stages, start="auto", maps=None, env_opts=()):
         # Linux: fork (fast; torch is not imported yet). macOS: spawn (fork is not safe there).
         if start == "auto":
             start = "fork" if sys.platform.startswith("linux") else "spawn"
@@ -68,7 +68,7 @@ class VecEnv:
         self.conns, self.procs = [], []
         for i in range(workers):
             a, b = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(b, per_worker, seed * 1000 + i, stages, maps), daemon=True)
+            p = ctx.Process(target=_worker, args=(b, per_worker, seed * 1000 + i, stages, maps, *env_opts), daemon=True)
             p.start()
             b.close()                   # only the worker keeps its end: a dead worker gives EOF here
             self.conns.append(a)
@@ -154,6 +154,9 @@ def main():
     ap.add_argument("--ent", type=float, default=0.01)
     ap.add_argument("--stages", default="1-35")
     ap.add_argument("--maps", metavar="NAME|DIR", help="train on this map pack (default: the built-in pack)")
+    ap.add_argument("--spawn-random", type=float, default=E.SPAWN_RANDOM,
+                    help="part of the episodes with random enemy spawn spots (0: classic only, as the game)")
+    ap.add_argument("--base-rule", action="store_true", help="apply env.safe_action in training (v9 and older)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--init", help="start a new run from this model (an older input layout is upgraded)")
@@ -163,7 +166,7 @@ def main():
     stages = tuple(int(s) for s in a.stages.split("-")) if "-" in a.stages else (int(a.stages),) * 2
 
     os.makedirs(a.run, exist_ok=True)
-    venv = VecEnv(a.workers, a.envs_per_worker, a.seed, stages, a.mp_start, a.maps)
+    venv = VecEnv(a.workers, a.envs_per_worker, a.seed, stages, a.mp_start, a.maps, (a.spawn_random, a.base_rule))
 
     import torch  # after the fork
     from model import Net, arch_of, upgrade
@@ -225,7 +228,8 @@ def main():
     log = csv.writer(logf)
     if new_log:
         log.writerow(["iter", "frames", "hours", "fps", "episodes", "clear", "hq", "timeout",
-                      "p2_kills", "p2_deaths", "p2_ret", "self_ret", "entropy", "pi_loss", "v_loss"])
+                      "p2_kills", "p2_deaths", "p2_ret", "self_ret", "entropy", "pi_loss", "v_loss",
+                      "own_hq", "risky_base"])
     recent = collections.deque(maxlen=300)
 
     bad_iters = 0
@@ -411,11 +415,15 @@ def main():
             row = [it, frames, round(hours, 3), int(fps), 0] + [0.0] * 7
         row += [float(np.mean(ents)) if ents else 0.0, float(np.mean(pls)) if pls else 0.0,
                 float(np.mean(vls)) if vls else 0.0]
+        # v10: own hq shots (part of episodes) and risky base shots (per episode) of player 2
+        row += [mean(lambda x: x.get("own_hq", [0, 0])[1]), mean(lambda x: x.get("risky_base", [0, 0])[1])] \
+            if recent else [0.0, 0.0]
         log.writerow([round(x, 4) if isinstance(x, float) else x for x in row])
         logf.flush()
         print("it %4d  %6.1fM frames  %5d fps (roll %.1fs)  eps %3d  clear %.2f  hq %.2f  timeout %.2f  "
-              "p2 kills %.1f deaths %.1f ret %.1f  ent %.2f  lr %.2g" % (
+              "p2 kills %.1f deaths %.1f ret %.1f  ent %.2f  own hq %.3f risky base %.2f  lr %.2g" % (
                   it, frames / 1e6, fps, t_roll, row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[12],
+                  row[-2], row[-1],
                   opt.param_groups[0]["lr"]),
               flush=True)
         if it % 10 == 0:
