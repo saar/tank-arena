@@ -58,7 +58,7 @@ it  120   2.0M frames   5500 fps  eps 410  clear 0.12  hq 0.70  p2 kills 3.1 dea
 
 **How long?** On a laptop CPU, training runs at about 5,000 frames per second (90 times real
 time). After about an hour the AI drives, shoots and kills. A strong partner needs billions of
-frames: the released model (v0.3.0, `--arch big`) played about 2.4 billion (days on a laptop,
+frames: the released model (v0.4.0, `--arch big`) played about 4.5 billion (days on a laptop,
 or about a night on a computer with a good GPU; `--device cuda` or `mps` is picked by itself
 when it is there).
 Speed options: `--workers` (game processes), `--envs-per-worker` and `--steps` (keep worlds
